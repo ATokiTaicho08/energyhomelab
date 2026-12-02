@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#24272c" />
+      <stop offset="100%" stop-color="#191b1f" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="160" y1="120" x2="352" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#38bdf8" flood-opacity="0.35" />
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect x="44" y="44" width="424" height="424" rx="90" fill="#1e2024" stroke="#2c3036" stroke-width="4" />
+  <circle cx="256" cy="256" r="144" fill="#181a1d" stroke="#282b30" stroke-width="6" />
+  <path
+    d="M276 138L192 266H252L234 374L322 242H260L276 138Z"
+    fill="url(#accentGrad)"
+    filter="url(#softGlow)"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M158 176C146 195 140 218 140 242M354 336C366 317 372 294 372 270"
+    stroke="#38bdf8"
+    stroke-opacity="0.45"
+    stroke-width="10"
+    stroke-linecap="round"
+  />
+</svg>
