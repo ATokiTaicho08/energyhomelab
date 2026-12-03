@@ -4,9 +4,14 @@ const DEFAULT_MAX_DIMENSION = 1000;
 const DEFAULT_TARGET_MAX_BYTES = 80 * 1024; // ~80 KB objetivo
 const QUALITY_LADDER = [0.78, 0.68, 0.58, 0.48, 0.38] as const;
 
-async function decodeImageSource(
-  file: File,
-): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void; cleanup: () => void }> {
+interface DecodedImageSource {
+  width: number;
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  cleanup: () => void;
+}
+
+async function decodeImageSource(file: File): Promise<DecodedImageSource> {
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file);
@@ -47,24 +52,18 @@ function canvasToBlob(
   });
 }
 
-/**
- * Redimensiona a un lado máximo de 1000 px y convierte la imagen del medidor
- * a WebP optimizado (~50-80 KB) directamente en el navegador antes de subirla.
- */
-export async function compressMeterPhotoToWebP(
-  file: File,
+async function compressDrawableToWebP(
+  source: DecodedImageSource,
   options?: { maxDimension?: number; targetMaxBytes?: number },
 ): Promise<CompressedPhotoResult> {
   const maxDimension = options?.maxDimension ?? DEFAULT_MAX_DIMENSION;
   const targetMaxBytes = options?.targetMaxBytes ?? DEFAULT_TARGET_MAX_BYTES;
 
-  const decoded = await decodeImageSource(file);
-
   try {
-    const longestSide = Math.max(decoded.width, decoded.height, 1);
+    const longestSide = Math.max(source.width, source.height, 1);
     const scale = longestSide > maxDimension ? maxDimension / longestSide : 1;
-    const targetWidth = Math.max(1, Math.round(decoded.width * scale));
-    const targetHeight = Math.max(1, Math.round(decoded.height * scale));
+    const targetWidth = Math.max(1, Math.round(source.width * scale));
+    const targetHeight = Math.max(1, Math.round(source.height * scale));
 
     const canvas = document.createElement('canvas');
     canvas.width = targetWidth;
@@ -77,7 +76,7 @@ export async function compressMeterPhotoToWebP(
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    decoded.draw(ctx, targetWidth, targetHeight);
+    source.draw(ctx, targetWidth, targetHeight);
 
     let bestBlob: Blob | null = null;
     let activeMime = 'image/webp';
@@ -96,7 +95,6 @@ export async function compressMeterPhotoToWebP(
     }
 
     if (!bestBlob || bestBlob.type !== 'image/webp') {
-      // Fallback limpio a JPEG si un navegador antiguo no soporta WebP en canvas
       const jpegBlob = await canvasToBlob(canvas, 'image/jpeg', 0.72);
       if (!jpegBlob) {
         throw new Error('No fue posible comprimir la fotografía del medidor.');
@@ -116,6 +114,39 @@ export async function compressMeterPhotoToWebP(
       mimeType: activeMime,
     };
   } finally {
-    decoded.cleanup();
+    source.cleanup();
   }
+}
+
+/**
+ * Redimensiona a un lado máximo de 1000 px y convierte la imagen del medidor
+ * a WebP optimizado (~50-80 KB) directamente en el navegador antes de subirla.
+ */
+export async function compressMeterPhotoToWebP(
+  file: File,
+  options?: { maxDimension?: number; targetMaxBytes?: number },
+): Promise<CompressedPhotoResult> {
+  const decoded = await decodeImageSource(file);
+  return compressDrawableToWebP(decoded, options);
+}
+
+/**
+ * Captura un fotograma de un elemento <video> activo y lo comprime a WebP (~50-80 KB).
+ */
+export async function compressVideoFrameToWebP(
+  video: HTMLVideoElement,
+  options?: { maxDimension?: number; targetMaxBytes?: number },
+): Promise<CompressedPhotoResult> {
+  const width = video.videoWidth || 1280;
+  const height = video.videoHeight || 720;
+
+  return compressDrawableToWebP(
+    {
+      width,
+      height,
+      draw: (ctx, w, h) => ctx.drawImage(video, 0, 0, w, h),
+      cleanup: () => undefined,
+    },
+    options,
+  );
 }

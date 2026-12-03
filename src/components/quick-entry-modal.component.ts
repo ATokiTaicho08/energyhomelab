@@ -1,12 +1,17 @@
+import { isPlatformBrowser } from '@angular/common';
 import {
   Component,
+  type ElementRef,
   type OnDestroy,
   type OnInit,
+  PLATFORM_ID,
   computed,
+  effect,
   inject,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { SupabaseTrackerService } from '../services/supabase-tracker.service';
 import {
@@ -16,7 +21,10 @@ import {
   formatKwh,
   getSuggestedOperationalDate,
 } from '../lib/consumption';
-import { compressMeterPhotoToWebP } from '../lib/image-optimizer';
+import {
+  compressMeterPhotoToWebP,
+  compressVideoFrameToWebP,
+} from '../lib/image-optimizer';
 import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
 
 @Component({
@@ -30,7 +38,7 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
       (click)="onBackdropClick($event)"
     >
       <div
-        class="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto neu-surface rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-5 animate-modal-enter"
+        class="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto neu-surface rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 animate-modal-enter"
         (click)="$event.stopPropagation()"
       >
         <!-- Header -->
@@ -46,7 +54,7 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
           </div>
           <button
             type="button"
-            (click)="closed.emit()"
+            (click)="closeModal()"
             aria-label="Cerrar formulario"
             class="w-9 h-9 rounded-xl neu-btn flex items-center justify-center text-app-secondary hover:text-app-primary cursor-pointer"
           >
@@ -75,7 +83,7 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
               required
               [value]="readingDate()"
               (input)="readingDate.set(readInput($event))"
-              class="w-full px-4 py-3 rounded-xl text-sm font-mono-num neu-input"
+              class="w-full px-4 py-2.5 rounded-xl text-sm font-mono-num neu-input"
             />
           </div>
 
@@ -93,16 +101,14 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
             </div>
             <input
               id="entry-kwh"
-              type="number"
+              type="text"
               inputmode="decimal"
-              step="0.001"
-              min="0"
               required
               autofocus
               [value]="meterInputText()"
               (input)="meterInputText.set(readInput($event))"
               placeholder="Ej. 21.50"
-              class="w-full px-4 py-3.5 rounded-xl text-lg font-mono-num font-bold text-app-accent neu-input"
+              class="w-full px-4 py-3 rounded-xl text-lg font-mono-num font-bold text-app-accent neu-input"
             />
           </div>
 
@@ -137,7 +143,7 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
             </div>
           }
 
-          @if (isMeterReset()) {
+          @if (previousReading() !== null && isMeterReset()) {
             <div class="neu-inset-sm rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs border border-[#fbbf24]/30">
               <span class="text-app-amber font-medium">
                 Modo reinicio activo (consumo = lectura ingresada)
@@ -153,42 +159,73 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
           }
 
           <!-- Live Calculation Preview -->
-          <div class="neu-inset rounded-2xl p-4 space-y-2">
+          <div class="neu-inset rounded-2xl p-4 space-y-3" aria-live="polite">
             <div class="flex items-center justify-between text-xs">
-              <span class="text-app-secondary">Vista previa en vivo</span>
+              <span class="font-semibold text-app-primary flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]"></span>
+                Vista previa en vivo
+              </span>
               <span class="font-mono-num text-app-muted">
                 Tarifa: {{ formatMoney(tracker.settings().kwh_rate) }}/kWh
               </span>
             </div>
-            <div class="grid grid-cols-2 gap-3 pt-1">
+
+            @if (preview().isBaseline) {
+              <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl neu-surface-sm">
+                <button
+                  type="button"
+                  (click)="firstEntryMode.set('from_zero')"
+                  class="py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer neu-focus"
+                  [class]="
+                    firstEntryMode() === 'from_zero'
+                      ? 'neu-inset-sm text-app-accent'
+                      : 'text-app-secondary hover:text-app-primary'
+                  "
+                >
+                  Consumo desde 0
+                </button>
+                <button
+                  type="button"
+                  (click)="firstEntryMode.set('baseline')"
+                  class="py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer neu-focus"
+                  [class]="
+                    firstEntryMode() === 'baseline'
+                      ? 'neu-inset-sm text-app-accent'
+                      : 'text-app-secondary hover:text-app-primary'
+                  "
+                >
+                  Solo base (0 kWh hoy)
+                </button>
+              </div>
+            }
+
+            <div class="grid grid-cols-2 gap-3">
               <div class="neu-surface-sm rounded-xl p-3">
                 <div class="text-[10px] uppercase tracking-wider text-app-muted">Consumo delta</div>
-                <div class="text-base font-mono-num font-bold text-app-accent mt-0.5">
+                <div class="text-base sm:text-lg font-mono-num font-bold text-app-accent mt-0.5">
                   {{ formatKwhVal(preview().deltaKwh) }} kWh
                 </div>
               </div>
               <div class="neu-surface-sm rounded-xl p-3">
                 <div class="text-[10px] uppercase tracking-wider text-app-muted">Costo estimado</div>
-                <div class="text-base font-mono-num font-bold text-app-primary mt-0.5">
+                <div class="text-base sm:text-lg font-mono-num font-bold text-app-primary mt-0.5">
                   {{ formatMoney(preview().cost) }}
                 </div>
               </div>
             </div>
-            @if (preview().isBaseline && !isMeterReset()) {
-              <div class="flex items-center justify-between pt-1 text-[11px] text-app-secondary">
-                <span>Primera lectura base (delta 0.00 kWh).</span>
-                <button
-                  type="button"
-                  (click)="isMeterReset.set(true)"
-                  class="text-app-accent hover:underline cursor-pointer"
-                >
-                  ¿Medidor desde 0?
-                </button>
-              </div>
+
+            @if (preview().isBaseline) {
+              <p class="text-[11px] text-app-muted leading-snug">
+                {{
+                  firstEntryMode() === 'from_zero'
+                    ? 'Primera lectura: se calcula el consumo completo desde 0 kWh. Cambia a "Solo base" si tu medidor ya tenía lectura acumulada.'
+                    : 'Se guardará como punto de partida (0,00 kWh hoy); el consumo se calculará desde la siguiente lectura.'
+                }}
+              </p>
             }
           </div>
 
-          <!-- Dual Photo Capture + WebP Compression -->
+          <!-- Photo Capture (Live Camera via getUserMedia + File Upload) -->
           <div class="space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-app-secondary">
@@ -201,37 +238,101 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
               }
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
-              <label class="neu-btn rounded-xl py-2.5 px-3 flex items-center justify-center gap-2 text-xs font-semibold text-app-primary cursor-pointer">
-                <svg class="w-4 h-4 text-app-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                  <circle cx="12" cy="13" r="4" />
-                </svg>
-                <span>Tomar foto</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  class="sr-only"
-                  (change)="onPhotoSelected($event)"
-                />
-              </label>
+            <!-- Live Camera Viewfinder -->
+            @if (cameraOpen()) {
+              <div class="neu-inset rounded-2xl p-3 space-y-3 border border-[#38bdf8]/35 animate-modal-enter">
+                <div class="relative rounded-xl overflow-hidden bg-black aspect-[4/3] flex items-center justify-center">
+                  <video
+                    #cameraVideo
+                    autoplay
+                    playsinline
+                    muted
+                    class="w-full h-full object-cover"
+                  ></video>
 
-              <label class="neu-btn rounded-xl py-2.5 px-3 flex items-center justify-center gap-2 text-xs font-semibold text-app-primary cursor-pointer">
-                <svg class="w-4 h-4 text-app-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="17 8 12 3 7 8" />
-                  <line x1="12" y1="3" x2="12" y2="15" />
-                </svg>
-                <span>Subir archivo</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  class="sr-only"
-                  (change)="onPhotoSelected($event)"
-                />
-              </label>
-            </div>
+                  @if (startingCamera()) {
+                    <div class="absolute inset-0 flex items-center justify-center bg-black/70 text-xs text-white/80">
+                      Solicitando acceso a la cámara...
+                    </div>
+                  }
+                </div>
+
+                @if (cameraError()) {
+                  <div class="space-y-2">
+                    <p class="text-xs text-app-amber leading-relaxed">
+                      {{ cameraError() }}
+                    </p>
+                    <label class="w-full py-2.5 px-3 rounded-xl text-xs font-semibold neu-btn text-app-accent flex items-center justify-center gap-2 cursor-pointer">
+                      <span>Abrir cámara / selector del sistema</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        class="sr-only"
+                        (change)="onPhotoSelected($event)"
+                      />
+                    </label>
+                  </div>
+                }
+
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="stopCamera()"
+                    class="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-app-secondary neu-btn cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                  @if (canSwitchCamera()) {
+                    <button
+                      type="button"
+                      (click)="switchCameraFacing()"
+                      [disabled]="startingCamera()"
+                      class="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-app-primary neu-btn cursor-pointer disabled:opacity-45"
+                    >
+                      Voltear
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    (click)="captureFromCamera()"
+                    [disabled]="startingCamera() || !cameraStream()"
+                    class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold neu-btn-accent cursor-pointer disabled:opacity-45"
+                  >
+                    Capturar foto
+                  </button>
+                </div>
+              </div>
+            } @else {
+              <div class="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  (click)="openCamera()"
+                  class="neu-btn rounded-xl py-2.5 px-3 flex items-center justify-center gap-2 text-xs font-semibold text-app-primary cursor-pointer"
+                >
+                  <svg class="w-4 h-4 text-app-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                  <span>Tomar foto</span>
+                </button>
+
+                <label class="neu-btn rounded-xl py-2.5 px-3 flex items-center justify-center gap-2 text-xs font-semibold text-app-primary cursor-pointer">
+                  <svg class="w-4 h-4 text-app-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
+                  <span>Subir archivo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    class="sr-only"
+                    (change)="onPhotoSelected($event)"
+                  />
+                </label>
+              </div>
+            }
 
             @if (compressingPhoto()) {
               <div class="neu-inset-sm rounded-xl p-3 text-xs text-app-accent text-center">
@@ -283,7 +384,7 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
           <div class="flex gap-3 pt-1">
             <button
               type="button"
-              (click)="closed.emit()"
+              (click)="closeModal()"
               class="flex-1 py-3 rounded-2xl text-sm font-semibold text-app-secondary neu-btn cursor-pointer"
             >
               Cancelar
@@ -308,15 +409,20 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
   `,
 })
 export class QuickEntryModalComponent implements OnInit, OnDestroy {
+  private readonly platformId = inject(PLATFORM_ID);
+  private readonly isBrowser = isPlatformBrowser(this.platformId);
   readonly tracker = inject(SupabaseTrackerService);
 
   readonly editingReading = input<ReadingWithPhoto | null>(null);
   readonly closed = output<void>();
   readonly saved = output<string>();
 
+  readonly cameraVideoRef = viewChild<ElementRef<HTMLVideoElement>>('cameraVideo');
+
   readonly readingDate = signal<string>(getSuggestedOperationalDate());
   readonly meterInputText = signal<string>('');
   readonly isMeterReset = signal<boolean>(false);
+  readonly firstEntryMode = signal<'from_zero' | 'baseline'>('from_zero');
   readonly notes = signal<string>('');
   readonly formError = signal<string | null>(null);
 
@@ -324,9 +430,31 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
   readonly compressedPhoto = signal<CompressedPhotoResult | null>(null);
   readonly removeExistingPhoto = signal<boolean>(false);
 
+  // Live Camera state
+  readonly cameraOpen = signal<boolean>(false);
+  readonly startingCamera = signal<boolean>(false);
+  readonly cameraStream = signal<MediaStream | null>(null);
+  readonly cameraError = signal<string | null>(null);
+  readonly cameraFacing = signal<'environment' | 'user'>('environment');
+  readonly canSwitchCamera = signal<boolean>(false);
+
+  constructor() {
+    effect(() => {
+      const videoRef = this.cameraVideoRef();
+      const stream = this.cameraStream();
+      if (videoRef && stream) {
+        const video = videoRef.nativeElement;
+        if (video.srcObject !== stream) {
+          video.srcObject = stream;
+          void video.play().catch(() => undefined);
+        }
+      }
+    });
+  }
+
   readonly parsedMeterReading = computed<number | null>(() => {
-    const raw = this.meterInputText().trim();
-    if (!raw) return null;
+    const raw = this.meterInputText().trim().replace(',', '.');
+    if (!raw || !/^\d+(\.\d*)?$/.test(raw)) return null;
     const val = Number(raw);
     return Number.isFinite(val) && val >= 0 ? val : null;
   });
@@ -341,11 +469,18 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
     );
   });
 
+  readonly effectiveResetFlag = computed<boolean>(() => {
+    if (this.previousReading() === null) {
+      return this.firstEntryMode() === 'from_zero';
+    }
+    return this.isMeterReset();
+  });
+
   readonly preview = computed(() =>
     calculateReadingPreview({
       meterReading: this.parsedMeterReading(),
       previousMeterReading: this.previousReading()?.meter_reading ?? null,
-      isMeterReset: this.isMeterReset(),
+      isMeterReset: this.effectiveResetFlag(),
       rate: this.tracker.settings().kwh_rate,
     }),
   );
@@ -363,6 +498,7 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
       this.readingDate.set(editing.reading_date);
       this.meterInputText.set(String(editing.meter_reading));
       this.isMeterReset.set(editing.is_meter_reset);
+      this.firstEntryMode.set(editing.is_meter_reset ? 'from_zero' : 'baseline');
       this.notes.set(editing.notes ?? '');
     } else {
       this.readingDate.set(getSuggestedOperationalDate());
@@ -370,6 +506,7 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopCamera();
     const current = this.compressedPhoto();
     if (current) {
       URL.revokeObjectURL(current.previewUrl);
@@ -380,10 +517,126 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
     return (event.target as HTMLInputElement).value;
   }
 
+  closeModal(): void {
+    this.stopCamera();
+    this.closed.emit();
+  }
+
   onBackdropClick(event: MouseEvent): void {
     if (event.target === event.currentTarget) {
-      this.closed.emit();
+      this.closeModal();
     }
+  }
+
+  async openCamera(): Promise<void> {
+    if (!this.isBrowser) return;
+
+    this.formError.set(null);
+    this.cameraError.set(null);
+    this.cameraOpen.set(true);
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      this.cameraError.set(
+        'Este navegador o contexto no permite abrir la cámara en vivo (requiere HTTPS o localhost). Usa el selector del sistema abajo.',
+      );
+      return;
+    }
+
+    await this.startStream(this.cameraFacing());
+  }
+
+  private async startStream(facing: 'environment' | 'user'): Promise<void> {
+    this.stopTracksOnly();
+    this.startingCamera.set(true);
+    this.cameraError.set(null);
+
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      } catch {
+        // Fallback genérico para webcams de escritorio que rechazan facingMode
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+      }
+
+      if (!this.cameraOpen()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      this.cameraStream.set(stream);
+
+      if (typeof navigator.mediaDevices.enumerateDevices === 'function') {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+        this.canSwitchCamera.set(videoInputs.length > 1);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === 'NotAllowedError'
+          ? 'Permiso de cámara denegado. Habilítalo en tu navegador o usa el selector del sistema.'
+          : 'No se encontró una cámara disponible en este dispositivo. Puedes usar el selector o subir un archivo.';
+      this.cameraError.set(msg);
+    } finally {
+      this.startingCamera.set(false);
+    }
+  }
+
+  async switchCameraFacing(): Promise<void> {
+    const next: 'environment' | 'user' =
+      this.cameraFacing() === 'environment' ? 'user' : 'environment';
+    this.cameraFacing.set(next);
+    await this.startStream(next);
+  }
+
+  async captureFromCamera(): Promise<void> {
+    const video = this.cameraVideoRef()?.nativeElement;
+    if (!video || !this.cameraStream()) return;
+
+    this.compressingPhoto.set(true);
+    this.formError.set(null);
+
+    try {
+      const previous = this.compressedPhoto();
+      if (previous) {
+        URL.revokeObjectURL(previous.previewUrl);
+      }
+      const compressed = await compressVideoFrameToWebP(video);
+      this.compressedPhoto.set(compressed);
+      this.removeExistingPhoto.set(false);
+      this.stopCamera();
+    } catch (err) {
+      this.formError.set(
+        err instanceof Error ? err.message : 'No se pudo capturar la foto.',
+      );
+    } finally {
+      this.compressingPhoto.set(false);
+    }
+  }
+
+  private stopTracksOnly(): void {
+    const stream = this.cameraStream();
+    if (stream) {
+      stream.getTracks().forEach((track) => track.stop());
+      this.cameraStream.set(null);
+    }
+  }
+
+  stopCamera(): void {
+    this.stopTracksOnly();
+    this.cameraOpen.set(false);
+    this.startingCamera.set(false);
+    this.cameraError.set(null);
   }
 
   async onPhotoSelected(event: Event): Promise<void> {
@@ -392,6 +645,7 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
     inputEl.value = '';
     if (!file) return;
 
+    this.stopCamera();
     this.formError.set(null);
     this.compressingPhoto.set(true);
 
@@ -442,13 +696,14 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
 
     const editing = this.editingReading();
     const photo = this.compressedPhoto();
+    const resetFlag = this.effectiveResetFlag();
 
     try {
       if (editing) {
         await this.tracker.updateReading(editing.id, {
           reading_date: this.readingDate(),
           meter_reading: meterVal,
-          is_meter_reset: this.isMeterReset(),
+          is_meter_reset: resetFlag,
           notes: this.notes(),
           photoBlob: photo?.blob ?? null,
           photoMimeType: photo?.mimeType,
@@ -459,7 +714,7 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
         await this.tracker.createReading({
           reading_date: this.readingDate(),
           meter_reading: meterVal,
-          is_meter_reset: this.isMeterReset(),
+          is_meter_reset: resetFlag,
           notes: this.notes(),
           photoBlob: photo?.blob ?? null,
           photoMimeType: photo?.mimeType,
