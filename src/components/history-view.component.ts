@@ -12,6 +12,7 @@ import {
 import type {
   ExcelImportPreviewResult,
   ParsedSheetData,
+  ReadingInputMode,
   ReadingWithPhoto,
 } from '../types/energy';
 
@@ -93,13 +94,15 @@ import type {
                       {{ formatMedDate(item.reading_date) }}
                     </span>
                     @if (item.is_meter_reset) {
-                      <span class="px-2 py-0.5 rounded-full bg-[#fbbf24]/15 text-app-amber text-[10px] font-semibold">
-                        Reinicio
+                      <span class="px-2 py-0.5 rounded-full bg-[#38bdf8]/12 text-app-accent text-[10px] font-semibold">
+                        Consumo diario
                       </span>
                     }
                   </div>
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-app-secondary">
-                    <span>Medidor: {{ formatKwhVal(item.meter_reading) }} kWh</span>
+                    @if (!item.is_meter_reset) {
+                      <span>Medidor: {{ formatKwhVal(item.meter_reading) }} kWh</span>
+                    }
                     <span class="text-app-muted">Tarifa {{ formatMoney(item.rate_applied) }}</span>
                   </div>
                   @if (item.notes) {
@@ -213,7 +216,7 @@ import type {
                   Importar histórico desde Excel / CSV
                 </h3>
                 <p class="text-xs text-app-secondary">
-                  Mapea Fecha y Lectura Acumulada; el sistema ordena cronológicamente y calcula deltas y costos.
+                  Mapea Fecha y Consumo diario o Lectura acumulada; el sistema ordena y calcula costos automáticamente.
                 </p>
               </div>
               <button
@@ -255,6 +258,46 @@ import type {
             }
 
             @if (parsedSheet(); as sheet) {
+              <!-- Import Mode Switch -->
+              <div class="space-y-1.5">
+                <span class="block text-xs font-medium text-app-secondary">
+                  Tipo de valor en la columna kWh
+                </span>
+                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl neu-inset-sm" role="group" aria-label="Tipo de dato a importar">
+                  <button
+                    type="button"
+                    (click)="setImportMode('daily')"
+                    class="py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer neu-focus"
+                    [class]="
+                      importMode() === 'daily'
+                        ? 'neu-surface-sm text-app-accent'
+                        : 'text-app-secondary hover:text-app-primary'
+                    "
+                  >
+                    Consumo diario (kWh)
+                  </button>
+                  <button
+                    type="button"
+                    (click)="setImportMode('accumulated')"
+                    class="py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer neu-focus"
+                    [class]="
+                      importMode() === 'accumulated'
+                        ? 'neu-surface-sm text-app-accent'
+                        : 'text-app-secondary hover:text-app-primary'
+                    "
+                  >
+                    Lectura acumulada
+                  </button>
+                </div>
+                <p class="text-[11px] text-app-muted">
+                  {{
+                    importMode() === 'daily'
+                      ? 'Cada fila se toma como el consumo exacto de ese día (sin restar la fila anterior).'
+                      : 'Cada fila es la lectura total del medidor; el consumo diario se calcula por diferencia.'
+                  }}
+                </p>
+              </div>
+
               <!-- Column Mapping -->
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -275,7 +318,11 @@ import type {
 
                 <div>
                   <label for="map-reading" class="block text-xs font-medium text-app-secondary mb-1.5">
-                    Columna de Lectura Acumulada (kWh)
+                    {{
+                      importMode() === 'daily'
+                        ? 'Columna de Consumo Diario (kWh)'
+                        : 'Columna de Lectura Acumulada (kWh)'
+                    }}
                   </label>
                   <select
                     id="map-reading"
@@ -324,8 +371,10 @@ import type {
                         <tr>
                           <th class="px-3 py-2.5">#</th>
                           <th class="px-3 py-2.5">Fecha</th>
-                          <th class="px-3 py-2.5">Lectura</th>
-                          <th class="px-3 py-2.5">Delta</th>
+                          @if (importMode() === 'accumulated') {
+                            <th class="px-3 py-2.5">Lectura</th>
+                          }
+                          <th class="px-3 py-2.5">{{ importMode() === 'daily' ? 'Consumo' : 'Delta' }}</th>
                           <th class="px-3 py-2.5">Costo</th>
                         </tr>
                       </thead>
@@ -340,21 +389,23 @@ import type {
                                 <span class="text-app-rose">{{ row.rawDate || '—' }} ({{ row.error }})</span>
                               }
                             </td>
-                            <td class="px-3 py-2">
-                              @if (row.meterReading !== null) {
-                                <span class="text-app-primary">{{ formatKwhVal(row.meterReading) }}</span>
-                              } @else {
-                                <span class="text-app-rose">{{ row.rawReading || '—' }}</span>
-                              }
-                            </td>
+                            @if (importMode() === 'accumulated') {
+                              <td class="px-3 py-2">
+                                @if (row.meterReading !== null) {
+                                  <span class="text-app-primary">{{ formatKwhVal(row.meterReading) }}</span>
+                                } @else {
+                                  <span class="text-app-rose">{{ row.rawReading || '—' }}</span>
+                                }
+                              </td>
+                            }
                             <td class="px-3 py-2 text-app-accent">
                               @if (!row.error) {
                                 +{{ formatKwhVal(row.estimatedDelta) }}
-                                @if (row.isReset) {
+                                @if (importMode() === 'accumulated' && row.isReset) {
                                   <span class="text-app-amber">(R)</span>
                                 }
                               } @else {
-                                —
+                                <span class="text-app-rose">{{ row.rawReading || '—' }}</span>
                               }
                             </td>
                             <td class="px-3 py-2 text-app-secondary">
@@ -419,6 +470,7 @@ export class HistoryViewComponent {
   readonly dateColIdx = signal<number>(0);
   readonly readingColIdx = signal<number>(1);
   readonly skipHeaderRow = signal<boolean>(true);
+  readonly importMode = signal<ReadingInputMode>('daily');
   readonly previewResult = signal<ExcelImportPreviewResult | null>(null);
   readonly importError = signal<string | null>(null);
 
@@ -430,6 +482,7 @@ export class HistoryViewComponent {
     this.importError.set(null);
     this.parsedSheet.set(null);
     this.previewResult.set(null);
+    this.importMode.set('daily');
     this.importOpen.set(true);
   }
 
@@ -479,6 +532,11 @@ export class HistoryViewComponent {
     void this.refreshImportPreview();
   }
 
+  setImportMode(mode: ReadingInputMode): void {
+    this.importMode.set(mode);
+    void this.refreshImportPreview();
+  }
+
   private async refreshImportPreview(): Promise<void> {
     const sheet = this.parsedSheet();
     if (!sheet) return;
@@ -489,6 +547,7 @@ export class HistoryViewComponent {
         dateColumnIndex: this.dateColIdx(),
         readingColumnIndex: this.readingColIdx(),
         skipHeaderRow: this.skipHeaderRow(),
+        importMode: this.importMode(),
       },
       this.tracker.readings(),
       this.tracker.settings().kwh_rate,

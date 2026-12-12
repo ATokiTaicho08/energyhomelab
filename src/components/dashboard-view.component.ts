@@ -17,6 +17,7 @@ interface ChartBar {
   cost: number;
   latestMeterReading: number;
   hasReset: boolean;
+  isAllDirectDaily: boolean;
   heightPercent: number;
 }
 
@@ -27,9 +28,13 @@ interface ChartBar {
     <div class="space-y-6 animate-view-enter">
       <!-- Skeleton state while loading -->
       @if (tracker.loadingData() && tracker.readings().length === 0) {
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-          @for (item of [1, 2, 3, 4]; track item) {
-            <div class="neu-surface rounded-2xl p-4 sm:p-5 space-y-3">
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-4">
+          @for (item of [1, 2, 3]; track item) {
+            <div
+              class="neu-surface rounded-2xl p-4 sm:p-5 space-y-3"
+              [class.col-span-2]="item === 3"
+              [class.sm:col-span-1]="item === 3"
+            >
               <div class="h-3 w-24 rounded-full neu-skeleton"></div>
               <div class="h-7 w-28 rounded-xl neu-skeleton"></div>
               <div class="h-3 w-20 rounded-full neu-skeleton"></div>
@@ -41,8 +46,8 @@ interface ChartBar {
           <div class="h-48 w-full rounded-2xl neu-skeleton"></div>
         </div>
       } @else {
-        <!-- 4 KPI Cards -->
-        <section aria-label="Indicadores clave de consumo" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <!-- 3 KPI Cards -->
+        <section aria-label="Indicadores clave de consumo" class="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-4">
           <!-- Último consumo -->
           <article class="neu-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
             <div class="flex items-center justify-between gap-2">
@@ -87,7 +92,7 @@ interface ChartBar {
           </article>
 
           <!-- Promedio diario -->
-          <article class="neu-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+          <article class="col-span-2 sm:col-span-1 neu-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
             <span class="text-[11px] font-semibold uppercase tracking-wider text-app-secondary">
               Promedio diario
             </span>
@@ -100,24 +105,6 @@ interface ChartBar {
                   {{ formatMoney(kpis().monthDailyAverageCost) }}/día
                 </span>
                 <span class="text-app-muted">uso</span>
-              </div>
-            </div>
-          </article>
-
-          <!-- Proyección fin de mes -->
-          <article class="neu-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-app-secondary">
-              Proyección mes
-            </span>
-            <div class="mt-3">
-              <div class="text-xl sm:text-2xl font-bold text-app-amber leading-tight">
-                <app-animated-counter [value]="kpis().projectedMonthEndKwh" [decimals]="1" suffix=" kWh" />
-              </div>
-              <div class="mt-1 flex items-center justify-between text-xs">
-                <span class="font-mono-num text-app-primary">
-                  <app-animated-counter [value]="kpis().projectedMonthEndCost" [decimals]="2" [prefix]="currencySymbol()" />
-                </span>
-                <span class="text-app-muted">est.</span>
               </div>
             </div>
           </article>
@@ -136,7 +123,7 @@ interface ChartBar {
                 Aún no hay lecturas registradas
               </h2>
               <p class="text-xs text-app-secondary leading-relaxed">
-                Registra tu primera lectura acumulada del medidor (por ejemplo, la de ayer por la noche) para comenzar a calcular deltas diarios, proyección y racha.
+                Registra tu primer consumo diario o lectura del medidor (por ejemplo, el de ayer por la noche) para comenzar a llevar tu historial, estadísticas y racha.
               </p>
             </div>
             @if (tracker.isGestor()) {
@@ -211,7 +198,7 @@ interface ChartBar {
                 <div class="flex items-center gap-2.5">
                   <span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8]"></span>
                   <span class="font-medium text-app-primary">{{ formatLongDate(bar.date) }}</span>
-                  @if (bar.hasReset) {
+                  @if (bar.hasReset && !bar.isAllDirectDaily) {
                     <span class="px-2 py-0.5 rounded-full bg-[#fbbf24]/15 text-app-amber text-[10px] font-semibold">
                       Reinicio
                     </span>
@@ -220,7 +207,9 @@ interface ChartBar {
                 <div class="flex items-center gap-4 font-mono-num">
                   <span class="text-app-accent font-semibold">{{ formatKwhVal(bar.kwh) }} kWh</span>
                   <span class="text-app-primary">{{ formatMoney(bar.cost) }}</span>
-                  <span class="text-app-muted">Medidor: {{ formatKwhVal(bar.latestMeterReading) }}</span>
+                  @if (!bar.isAllDirectDaily) {
+                    <span class="text-app-muted">Medidor: {{ formatKwhVal(bar.latestMeterReading) }}</span>
+                  }
                 </div>
               </div>
             }
@@ -317,6 +306,7 @@ export class DashboardViewComponent {
         cost: d.totalCost,
         latestMeterReading: d.latestMeterReading,
         hasReset: d.hasReset,
+        isAllDirectDaily: d.isAllDirectDaily,
         heightPercent: pct,
       };
     });

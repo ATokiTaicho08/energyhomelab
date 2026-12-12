@@ -339,6 +339,7 @@ export function aggregateByDay(
         latestMeterReading: reading.meter_reading,
         count: 1,
         hasReset: reading.is_meter_reset,
+        isAllDirectDaily: reading.is_meter_reset,
         readings: [reading],
       });
     } else {
@@ -347,6 +348,7 @@ export function aggregateByDay(
       existing.latestMeterReading = reading.meter_reading;
       existing.count += 1;
       existing.hasReset = existing.hasReset || reading.is_meter_reset;
+      existing.isAllDirectDaily = existing.isAllDirectDaily && reading.is_meter_reset;
       existing.readings.push(reading);
     }
   }
@@ -401,8 +403,6 @@ export function computeDashboardKpis(
   const year = referenceDate.getFullYear();
   const monthIdx = referenceDate.getMonth();
   const monthPrefix = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
-  const totalDaysInMonth = new Date(year, monthIdx + 1, 0).getDate();
-  const daysElapsedInMonth = Math.max(1, referenceDate.getDate());
 
   const monthReadings = readings.filter((r) =>
     r.reading_date.startsWith(monthPrefix),
@@ -424,10 +424,6 @@ export function computeDashboardKpis(
   const monthDailyAverageCost =
     monthActiveDays > 0 ? roundCost(monthTotalCost / monthActiveDays) : 0;
 
-  // Proyección basada en ritmo calendario transcurrido del mes actual
-  const calendarDailyRateKwh = monthTotalKwh / daysElapsedInMonth;
-  const calendarDailyRateCost = monthTotalCost / daysElapsedInMonth;
-
   return {
     lastReading,
     monthTotalKwh,
@@ -435,10 +431,6 @@ export function computeDashboardKpis(
     monthActiveDays,
     monthDailyAverageKwh,
     monthDailyAverageCost,
-    projectedMonthEndKwh: roundKwh(calendarDailyRateKwh * totalDaysInMonth),
-    projectedMonthEndCost: roundCost(calendarDailyRateCost * totalDaysInMonth),
-    daysElapsedInMonth,
-    totalDaysInMonth,
   };
 }
 

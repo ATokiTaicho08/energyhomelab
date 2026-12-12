@@ -140,14 +140,17 @@ interface CalendarDayCell {
                 {{ dayAgg.count === 1 ? '1 lectura registrada' : dayAgg.count + ' lecturas registradas' }}
               </p>
             </div>
-            @if (dayAgg.hasReset) {
+            @if (dayAgg.hasReset && !dayAgg.isAllDirectDaily) {
               <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#fbbf24]/15 text-app-amber">
                 Incluye reinicio de medidor
               </span>
             }
           </div>
 
-          <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div
+            class="grid gap-2.5 sm:gap-3"
+            [class]="dayAgg.isAllDirectDaily ? 'grid-cols-2' : 'grid-cols-3'"
+          >
             <div class="neu-inset rounded-2xl p-3">
               <div class="text-[10px] uppercase tracking-wider text-app-muted">Consumo</div>
               <div class="text-sm sm:text-base font-mono-num font-bold text-app-accent mt-1">
@@ -160,12 +163,14 @@ interface CalendarDayCell {
                 {{ formatMoney(dayAgg.totalCost) }}
               </div>
             </div>
-            <div class="neu-inset rounded-2xl p-3">
-              <div class="text-[10px] uppercase tracking-wider text-app-muted">Acumulado</div>
-              <div class="text-sm sm:text-base font-mono-num font-semibold text-app-secondary mt-1">
-                {{ formatKwhVal(dayAgg.latestMeterReading) }}
+            @if (!dayAgg.isAllDirectDaily) {
+              <div class="neu-inset rounded-2xl p-3">
+                <div class="text-[10px] uppercase tracking-wider text-app-muted">Acumulado</div>
+                <div class="text-sm sm:text-base font-mono-num font-semibold text-app-secondary mt-1">
+                  {{ formatKwhVal(dayAgg.latestMeterReading) }}
+                </div>
               </div>
-            </div>
+            }
           </div>
 
           <!-- Reading breakdown & Photo thumbnails -->
@@ -174,8 +179,12 @@ interface CalendarDayCell {
               <div class="neu-inset-sm rounded-2xl p-3 flex items-center justify-between gap-3">
                 <div class="min-w-0 space-y-0.5">
                   <div class="text-xs font-mono-num text-app-primary">
-                    Medidor: <span class="font-semibold">{{ formatKwhVal(item.meter_reading) }} kWh</span>
-                    <span class="text-app-accent ml-2">(+{{ formatKwhVal(item.kwh_delta) }} kWh)</span>
+                    @if (item.is_meter_reset) {
+                      Consumo diario: <span class="font-semibold text-app-accent">{{ formatKwhVal(item.kwh_delta) }} kWh</span>
+                    } @else {
+                      Medidor: <span class="font-semibold">{{ formatKwhVal(item.meter_reading) }} kWh</span>
+                      <span class="text-app-accent ml-2">(+{{ formatKwhVal(item.kwh_delta) }} kWh)</span>
+                    }
                   </div>
                   @if (item.notes) {
                     <p class="text-[11px] text-app-secondary truncate">{{ item.notes }}</p>

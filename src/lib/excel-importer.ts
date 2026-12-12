@@ -14,6 +14,9 @@ import {
 
 const DATE_HEADER_PATTERNS = ['fecha', 'date', 'dia', 'día', 'sesion', 'sesión', 'periodo'];
 const READING_HEADER_PATTERNS = [
+  'consumo',
+  'consumption',
+  'diario',
   'lectura',
   'acumulad',
   'kwh',
@@ -243,7 +246,10 @@ export async function buildExcelImportPreview(
     if (!readingDate) {
       error = 'Fecha inválida';
     } else if (meterReading === null) {
-      error = 'Lectura kWh inválida';
+      error =
+        mapping.importMode === 'daily'
+          ? 'Consumo kWh inválido'
+          : 'Lectura kWh inválida';
     }
 
     parsedEntries.push({
@@ -273,51 +279,64 @@ export async function buildExcelImportPreview(
       isExisting: false,
     }));
 
-  const combined = sortReadingsChronological([
-    ...existingReadings.map((r) => ({
-      tempKey: r.id,
-      rowNumber: -1,
-      reading_date: r.reading_date,
-      meter_reading: r.meter_reading,
-      created_at: r.created_at,
-      isExisting: true,
-    })),
-    ...validSource,
-  ]);
-
   const computedByKey = new Map<
     string,
     { delta: number; cost: number; isReset: boolean }
   >();
 
   let resetCount = 0;
-  for (let i = 0; i < combined.length; i += 1) {
-    const current = combined[i];
-    if (!current) continue;
 
-    let delta = 0;
-    let isReset = false;
-
-    if (i === 0) {
-      delta = 0;
-    } else {
-      const prev = combined[i - 1];
-      const prevVal = prev ? prev.meter_reading : 0;
-      if (current.meter_reading < prevVal) {
-        isReset = true;
-        delta = roundKwh(current.meter_reading);
-      } else {
-        delta = roundKwh(current.meter_reading - prevVal);
-      }
-    }
-
-    if (!current.isExisting) {
-      if (isReset) resetCount += 1;
-      computedByKey.set(current.tempKey, {
+  if (mapping.importMode === 'daily') {
+    // Modo consumo diario: cada fila representa el consumo directo del día (sin restar la fila anterior)
+    for (const entry of validSource) {
+      const delta = roundKwh(entry.meter_reading);
+      computedByKey.set(entry.tempKey, {
         delta,
         cost: roundCost(delta * safeRate),
-        isReset,
+        isReset: true,
       });
+    }
+  } else {
+    const combined = sortReadingsChronological([
+      ...existingReadings.map((r) => ({
+        tempKey: r.id,
+        rowNumber: -1,
+        reading_date: r.reading_date,
+        meter_reading: r.meter_reading,
+        created_at: r.created_at,
+        isExisting: true,
+      })),
+      ...validSource,
+    ]);
+
+    for (let i = 0; i < combined.length; i += 1) {
+      const current = combined[i];
+      if (!current) continue;
+
+      let delta = 0;
+      let isReset = false;
+
+      if (i === 0) {
+        delta = 0;
+      } else {
+        const prev = combined[i - 1];
+        const prevVal = prev ? prev.meter_reading : 0;
+        if (current.meter_reading < prevVal) {
+          isReset = true;
+          delta = roundKwh(current.meter_reading);
+        } else {
+          delta = roundKwh(current.meter_reading - prevVal);
+        }
+      }
+
+      if (!current.isExisting) {
+        if (isReset) resetCount += 1;
+        computedByKey.set(current.tempKey, {
+          delta,
+          cost: roundCost(delta * safeRate),
+          isReset,
+        });
+      }
     }
   }
 

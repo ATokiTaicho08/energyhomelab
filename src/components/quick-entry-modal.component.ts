@@ -20,12 +20,18 @@ import {
   formatCurrency,
   formatKwh,
   getSuggestedOperationalDate,
+  roundCost,
+  roundKwh,
 } from '../lib/consumption';
 import {
   compressMeterPhotoToWebP,
   compressVideoFrameToWebP,
 } from '../lib/image-optimizer';
-import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
+import type {
+  CompressedPhotoResult,
+  ReadingInputMode,
+  ReadingWithPhoto,
+} from '../types/energy';
 
 @Component({
   selector: 'app-quick-entry-modal',
@@ -87,13 +93,50 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
             />
           </div>
 
-          <!-- Accumulated kWh Input -->
+          <!-- Input Mode Switch (Daily vs Accumulated) -->
+          <div>
+            <span class="block text-xs font-medium text-app-secondary mb-1.5">
+              Tipo de registro
+            </span>
+            <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl neu-inset-sm" role="group" aria-label="Tipo de registro">
+              <button
+                type="button"
+                (click)="setInputMode('daily')"
+                class="py-2 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer neu-focus"
+                [class]="
+                  inputMode() === 'daily'
+                    ? 'neu-surface-sm text-app-accent'
+                    : 'text-app-secondary hover:text-app-primary'
+                "
+              >
+                Consumo diario
+              </button>
+              <button
+                type="button"
+                (click)="setInputMode('accumulated')"
+                class="py-2 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer neu-focus"
+                [class]="
+                  inputMode() === 'accumulated'
+                    ? 'neu-surface-sm text-app-accent'
+                    : 'text-app-secondary hover:text-app-primary'
+                "
+              >
+                Lectura acumulada
+              </button>
+            </div>
+          </div>
+
+          <!-- kWh Input -->
           <div>
             <div class="flex items-center justify-between mb-1.5">
               <label for="entry-kwh" class="text-xs font-medium text-app-secondary">
-                Lectura acumulada del medidor (kWh)
+                {{
+                  inputMode() === 'daily'
+                    ? 'Consumo diario del A/C (kWh)'
+                    : 'Lectura acumulada del medidor (kWh)'
+                }}
               </label>
-              @if (previousReading(); as prev) {
+              @if (inputMode() === 'accumulated' && previousReading(); as prev) {
                 <span class="text-[11px] font-mono-num text-app-muted">
                   Ant: {{ formatKwhVal(prev.meter_reading) }} kWh
                 </span>
@@ -107,13 +150,13 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
               autofocus
               [value]="meterInputText()"
               (input)="meterInputText.set(readInput($event))"
-              placeholder="Ej. 21.50"
+              [placeholder]="inputMode() === 'daily' ? 'Ej. 5.35' : 'Ej. 21.50'"
               class="w-full px-4 py-3 rounded-xl text-lg font-mono-num font-bold text-app-accent neu-input"
             />
           </div>
 
-          <!-- Meter Reset Alert when reading < previous -->
-          @if (preview().requiresResetPrompt) {
+          <!-- Meter Reset Alert when accumulated reading < previous -->
+          @if (inputMode() === 'accumulated' && preview().requiresResetPrompt) {
             <div
               role="alert"
               class="neu-inset rounded-2xl p-4 border border-[#fbbf24]/35 space-y-2.5"
@@ -143,7 +186,7 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
             </div>
           }
 
-          @if (previousReading() !== null && isMeterReset()) {
+          @if (inputMode() === 'accumulated' && previousReading() !== null && isMeterReset()) {
             <div class="neu-inset-sm rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs border border-[#fbbf24]/30">
               <span class="text-app-amber font-medium">
                 Modo reinicio activo (consumo = lectura ingresada)
@@ -201,7 +244,9 @@ import type { CompressedPhotoResult, ReadingWithPhoto } from '../types/energy';
 
             <div class="grid grid-cols-2 gap-3">
               <div class="neu-surface-sm rounded-xl p-3">
-                <div class="text-[10px] uppercase tracking-wider text-app-muted">Consumo delta</div>
+                <div class="text-[10px] uppercase tracking-wider text-app-muted">
+                  {{ inputMode() === 'daily' ? 'Consumo del día' : 'Consumo delta' }}
+                </div>
                 <div class="text-base sm:text-lg font-mono-num font-bold text-app-accent mt-0.5">
                   {{ formatKwhVal(preview().deltaKwh) }} kWh
                 </div>
@@ -420,6 +465,7 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
   readonly cameraVideoRef = viewChild<ElementRef<HTMLVideoElement>>('cameraVideo');
 
   readonly readingDate = signal<string>(getSuggestedOperationalDate());
+  readonly inputMode = signal<ReadingInputMode>('daily');
   readonly meterInputText = signal<string>('');
   readonly isMeterReset = signal<boolean>(false);
   readonly firstEntryMode = signal<'from_zero' | 'baseline'>('from_zero');
@@ -470,20 +516,37 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
   });
 
   readonly effectiveResetFlag = computed<boolean>(() => {
+    if (this.inputMode() === 'daily') {
+      return true;
+    }
     if (this.previousReading() === null) {
       return this.firstEntryMode() === 'from_zero';
     }
     return this.isMeterReset();
   });
 
-  readonly preview = computed(() =>
-    calculateReadingPreview({
+  readonly preview = computed(() => {
+    if (this.inputMode() === 'daily') {
+      const val = this.parsedMeterReading();
+      const rate = this.tracker.settings().kwh_rate;
+      const safeRate = rate > 0 ? rate : 0.25;
+      const deltaKwh = val !== null ? roundKwh(val) : 0;
+      return {
+        deltaKwh,
+        cost: roundCost(deltaKwh * safeRate),
+        requiresResetPrompt: false,
+        isBaseline: false,
+        previousReadingValue: null,
+      };
+    }
+
+    return calculateReadingPreview({
       meterReading: this.parsedMeterReading(),
       previousMeterReading: this.previousReading()?.meter_reading ?? null,
       isMeterReset: this.effectiveResetFlag(),
       rate: this.tracker.settings().kwh_rate,
-    }),
-  );
+    });
+  });
 
   readonly activePhotoPreviewUrl = computed<string | null>(() => {
     const fresh = this.compressedPhoto();
@@ -496,12 +559,21 @@ export class QuickEntryModalComponent implements OnInit, OnDestroy {
     const editing = this.editingReading();
     if (editing) {
       this.readingDate.set(editing.reading_date);
+      this.inputMode.set(editing.is_meter_reset ? 'daily' : 'accumulated');
       this.meterInputText.set(String(editing.meter_reading));
       this.isMeterReset.set(editing.is_meter_reset);
       this.firstEntryMode.set(editing.is_meter_reset ? 'from_zero' : 'baseline');
       this.notes.set(editing.notes ?? '');
     } else {
       this.readingDate.set(getSuggestedOperationalDate());
+      this.inputMode.set('daily');
+    }
+  }
+
+  setInputMode(mode: ReadingInputMode): void {
+    this.inputMode.set(mode);
+    if (mode === 'accumulated') {
+      this.isMeterReset.set(false);
     }
   }
 

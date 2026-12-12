@@ -4,6 +4,8 @@ export type AppView = 'dashboard' | 'calendar' | 'reports' | 'history';
 
 export type ReportPeriodFilter = 'current_month' | 'custom' | 'all';
 
+export type ReadingInputMode = 'daily' | 'accumulated';
+
 export interface UserProfile {
   id: string;
   email: string | null;
@@ -47,6 +49,7 @@ export interface DailyAggregation {
   latestMeterReading: number;
   count: number;
   hasReset: boolean;
+  isAllDirectDaily: boolean;
   readings: ReadingWithPhoto[];
 }
 
@@ -63,10 +66,6 @@ export interface DashboardKpis {
   monthActiveDays: number;
   monthDailyAverageKwh: number;
   monthDailyAverageCost: number;
-  projectedMonthEndKwh: number;
-  projectedMonthEndCost: number;
-  daysElapsedInMonth: number;
-  totalDaysInMonth: number;
 }
 
 export interface PeriodReportSummary {
@@ -114,6 +113,7 @@ export interface ExcelColumnMapping {
   dateColumnIndex: number;
   readingColumnIndex: number;
   skipHeaderRow: boolean;
+  importMode: ReadingInputMode;
 }
 
 export interface ExcelPreviewRow {
