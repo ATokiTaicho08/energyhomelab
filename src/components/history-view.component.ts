@@ -9,6 +9,10 @@ import {
   buildExcelImportPreview,
   parseSpreadsheetFile,
 } from '../lib/excel-importer';
+import {
+  exportReadingsHistory,
+  type HistoryExportFormat,
+} from '../lib/excel-exporter';
 import type {
   ExcelImportPreviewResult,
   ParsedSheetData,
@@ -31,21 +35,54 @@ import type {
           </p>
         </div>
 
-        @if (tracker.isGestor()) {
-          <button
-            type="button"
-            (click)="openImportModal()"
-            class="px-4 py-2.5 rounded-2xl text-xs font-semibold text-app-accent neu-btn inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="12" y1="18" x2="12" y2="12" />
-              <line x1="9" y1="15" x2="15" y2="15" />
-            </svg>
-            <span>Importar Excel / CSV</span>
-          </button>
-        }
+        <div class="flex flex-wrap items-center gap-2">
+          @if (readings().length > 0) {
+            <button
+              type="button"
+              [disabled]="exportingFormat() !== null"
+              (click)="exportHistory('csv')"
+              class="px-3.5 py-2.5 rounded-2xl text-xs font-semibold text-app-primary neu-btn inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <svg class="w-4 h-4 text-app-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>{{ exportingFormat() === 'csv' ? 'Exportando...' : 'Exportar CSV' }}</span>
+            </button>
+
+            <button
+              type="button"
+              [disabled]="exportingFormat() !== null"
+              (click)="exportHistory('xlsx')"
+              class="px-3.5 py-2.5 rounded-2xl text-xs font-semibold text-app-primary neu-btn inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <svg class="w-4 h-4 text-app-emerald" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <polyline points="9 15 12 18 15 15" />
+                <line x1="12" y1="12" x2="12" y2="18" />
+              </svg>
+              <span>{{ exportingFormat() === 'xlsx' ? 'Exportando...' : 'Exportar Excel' }}</span>
+            </button>
+          }
+
+          @if (tracker.isGestor()) {
+            <button
+              type="button"
+              (click)="openImportModal()"
+              class="px-4 py-2.5 rounded-2xl text-xs font-semibold text-app-accent neu-btn inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="12" y1="18" x2="12" y2="12" />
+                <line x1="9" y1="15" x2="15" y2="15" />
+              </svg>
+              <span>Importar Excel / CSV</span>
+            </button>
+          }
+        </div>
       </section>
 
       <!-- Empty State -->
@@ -462,6 +499,7 @@ export class HistoryViewComponent {
 
   readonly readings = this.tracker.readingsNewestFirst;
   readonly confirmDeleteTarget = signal<ReadingWithPhoto | null>(null);
+  readonly exportingFormat = signal<HistoryExportFormat | null>(null);
 
   // Excel import state
   readonly importOpen = signal<boolean>(false);
@@ -568,6 +606,26 @@ export class HistoryViewComponent {
       this.importError.set(
         err instanceof Error ? err.message : 'Error al importar en Supabase.',
       );
+    }
+  }
+
+  async exportHistory(format: HistoryExportFormat): Promise<void> {
+    if (this.readings().length === 0 || this.exportingFormat() !== null) return;
+
+    this.exportingFormat.set(format);
+    try {
+      await exportReadingsHistory(this.readings(), format);
+      this.toast.emit(
+        format === 'csv'
+          ? 'Historial exportado en CSV.'
+          : 'Historial exportado en Excel (.xlsx).',
+      );
+    } catch (err) {
+      this.toast.emit(
+        err instanceof Error ? err.message : 'No se pudo exportar el historial.',
+      );
+    } finally {
+      this.exportingFormat.set(null);
     }
   }
 
